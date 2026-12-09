@@ -1,0 +1,30 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+
+# Segredos e dados locais
+.env
+.env.*
+!.env.example
+*.log
+
+# Ferramentas
+.claude/settings.local.json
+.DS_Store
+Thumbs.db
+
+# Gerados (a interface compilada sai de frontend/ com npm run build)
+lazulify/web/
+tests/.pytest_cache/
+.pytest_cache/
+
+# Trabalho local de ferramentas
+.claude/
+.impeccable/

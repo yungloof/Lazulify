@@ -1,0 +1,161 @@
+/* Lápis-lazúli: night ultramarine, calcite text, and one pyrite vein for what is playing. */
+
+:root {
+  --font-ui: 'Onest Variable', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Onest Variable', system-ui, sans-serif;
+
+  --ground: #0a0f2c;
+  --rail: #070b22;
+  --raised: #131b4d;
+  --raised-2: #1b2666;
+  --pop: #0f1640;
+  --pop-hover: #1b2666;
+  --field: #2b45e0;
+  --field-floor: #0a0f2c;
+  --on-field: #f4f6ff;
+  --on-field-2: #d5dbf5;
+
+  --ink: #e8ecf7;
+  --mute: #8e9ac9;
+  --faint: #56629a;
+  --seam: #1b2560;
+  --seam-strong: #2c3988;
+  --groove: rgb(232 236 247 / 0.14);
+  --hover: rgb(232 236 247 / 0.06);
+  --press: rgb(232 236 247 / 0.11);
+  --skeleton: rgb(232 236 247 / 0.07);
+  --scroll: #26327c;
+
+  --accent: #a3b3ff;
+  --focus: #b9c5ff;
+  --danger: #ff9b8a;
+
+  --disc: #e8ecf7;
+  --disc-ink: #0a0f2c;
+
+  --vein: #d8b456;
+  --vein-deep: color-mix(in oklab, var(--vein) 58%, #000);
+  --vein-glint: color-mix(in oklab, var(--vein) 30%, #fff);
+  --vein-ink: var(--vein);
+
+  --shadow: 0 16px 40px -10px rgb(2 4 16 / 0.75), 0 3px 8px rgb(2 4 16 / 0.4);
+  --shadow-art: 0 18px 44px -14px rgb(2 4 16 / 0.8), 0 4px 10px rgb(2 4 16 / 0.35);
+
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 16px;
+
+  --rail-w: 280px;
+  --panel-w: 360px;
+  --bar-h: 88px;
+  --top-h: 64px;
+
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --t-fast: 140ms;
+  --t: 200ms;
+
+  --ly-size: 20px;
+}
+
+:root[data-theme='abissal'] {
+  --ground: #04050d;
+  --rail: #020308;
+  --raised: #0e1233;
+  --raised-2: #161c4a;
+  --pop: #0a0d26;
+  --pop-hover: #161c4a;
+  --field: #2438c4;
+  --field-floor: #04050d;
+  --mute: #8791c2;
+  --faint: #4d578a;
+  --seam: #131842;
+  --seam-strong: #232b6b;
+  --scroll: #1c2460;
+}
+
+:root[data-theme='calcita'] {
+  --ground: #eef1fa;
+  --rail: #e2e7f5;
+  --raised: #d4dbf2;
+  --raised-2: #c5ceec;
+  --pop: #f8f9fd;
+  --pop-hover: #dde3f5;
+  --field: #2b45e0;
+  --field-floor: #131b4d;
+
+  --ink: #0a0f2c;
+  --mute: #4a5584;
+  --faint: #8d97be;
+  --seam: #cfd6ec;
+  --seam-strong: #aab4d8;
+  --groove: rgb(10 15 44 / 0.14);
+  --hover: rgb(10 15 44 / 0.05);
+  --press: rgb(10 15 44 / 0.1);
+  --skeleton: rgb(10 15 44 / 0.08);
+  --scroll: #b3bcdc;
+
+  --accent: #2b45e0;
+  --focus: #2b45e0;
+  --danger: #b3261e;
+
+  --disc: #0a0f2c;
+  --disc-ink: #eef1fa;
+
+  --vein-ink: color-mix(in oklab, var(--vein) 50%, #000);
+
+  --shadow: 0 16px 40px -12px rgb(10 15 44 / 0.28), 0 3px 8px rgb(10 15 44 / 0.12);
+  --shadow-art: 0 18px 40px -16px rgb(10 15 44 / 0.45), 0 4px 10px rgb(10 15 44 / 0.15);
+}
+
+:root[data-vein='cobre'] {
+  --vein: #e39a6b;
+}
+:root[data-vein='malaquita'] {
+  --vein: #5fd1a5;
+}
+:root[data-vein='rubelita'] {
+  --vein: #f08fb0;
+}
+
+:root[data-lyrics='p'] {
+  --ly-size: 17px;
+}
+:root[data-lyrics='g'] {
+  --ly-size: 24px;
+}
+
+/* Saturated fields keep light text and a calcite play disc in every theme. */
+.hero,
+.page-head {
+  --ink: var(--on-field);
+  --mute: var(--on-field-2);
+  --seam-strong: rgb(255 255 255 / 0.36);
+  --hover: rgb(255 255 255 / 0.12);
+  --press: rgb(255 255 255 / 0.2);
+  --accent: #fff;
+  --focus: #fff;
+  --disc: #f4f6ff;
+  --disc-ink: #0a0f2c;
+  --skeleton: rgb(255 255 255 / 0.14);
+  --vein-ink: var(--vein);
+}
+
+/* The immersive stage is always night, whatever the theme. */
+.stage {
+  --ground: #060919;
+  --raised: rgb(255 255 255 / 0.1);
+  --ink: #f1f3fb;
+  --mute: #b9c2e6;
+  --faint: #7a85b5;
+  --seam-strong: rgb(255 255 255 / 0.3);
+  --groove: rgb(255 255 255 / 0.2);
+  --hover: rgb(255 255 255 / 0.1);
+  --press: rgb(255 255 255 / 0.18);
+  --skeleton: rgb(255 255 255 / 0.1);
+  --accent: #c3ceff;
+  --focus: #fff;
+  --disc: #f1f3fb;
+  --disc-ink: #0a0f2c;
+  --vein-ink: var(--vein);
+  --scroll: rgb(255 255 255 / 0.25);
+}

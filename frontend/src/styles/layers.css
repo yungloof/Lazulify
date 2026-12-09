@@ -1,0 +1,520 @@
+/* Things that sit above the page: menus, the command palette, the immersive stage, toasts. */
+
+.menu {
+  position: fixed;
+  z-index: 80;
+  min-width: 228px;
+  max-width: 340px;
+  padding: 6px;
+  border: 1px solid var(--seam-strong);
+  border-radius: 12px;
+  background: var(--pop);
+  box-shadow: var(--shadow);
+  outline: 0;
+}
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.menu-item > svg:first-child {
+  flex: none;
+  color: var(--mute);
+}
+.menu-gap {
+  flex: none;
+  width: 0;
+  margin-right: -12px;
+}
+.menu-label {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-hint {
+  color: var(--mute);
+  font-size: 12px;
+}
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--pop-hover);
+  outline: 0;
+}
+.menu-item:disabled {
+  color: var(--faint);
+  cursor: default;
+  background: none;
+}
+.menu-item:disabled > svg:first-child {
+  color: var(--faint);
+}
+.menu-sep {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--seam);
+}
+
+/* --------------------------------------------------------------- palette */
+
+.palette {
+  width: min(640px, calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+  margin: 12vh auto 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+}
+.palette::backdrop {
+  background: rgb(3 5 16 / 0.62);
+}
+.palette-box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(580px, 72vh);
+  overflow: hidden;
+  border: 1px solid var(--seam-strong);
+  border-radius: 14px;
+  background: var(--pop);
+  box-shadow: var(--shadow);
+}
+.palette-input {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 12px;
+  height: 56px;
+  padding: 0 14px 0 18px;
+  border-bottom: 1px solid var(--seam);
+  color: var(--mute);
+}
+.palette-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font-size: 16px;
+}
+.palette-input input::placeholder {
+  color: var(--mute);
+  opacity: 1;
+}
+.palette-list {
+  padding: 6px;
+  overflow-y: auto;
+}
+.palette-group {
+  padding: 12px 10px 5px;
+  color: var(--mute);
+  font-size: 12px;
+  font-weight: 600;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.palette-item.is-on {
+  background: var(--pop-hover);
+}
+.palette-cover,
+.palette-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+}
+.palette-cover {
+  border-radius: 5px;
+}
+.palette-cover.cover-round {
+  border-radius: 50%;
+}
+.palette-icon {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--hover);
+  color: var(--mute);
+}
+.palette-item.is-on .palette-icon {
+  color: var(--ink);
+}
+.palette-text {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.palette-label {
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-sub {
+  overflow: hidden;
+  color: var(--mute);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.palette-hint {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+  color: var(--mute);
+  font-size: 12px;
+}
+.palette-key {
+  flex: none;
+}
+.palette-status {
+  padding: 12px 10px;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+/* ----------------------------------------------------------------- stage */
+
+.stage {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--ground);
+  color: var(--ink);
+  outline: 0;
+  animation: stage-in 240ms var(--ease);
+}
+@keyframes stage-in {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+.stage-back {
+  position: absolute;
+  inset: -90px;
+  background: radial-gradient(110% 120% at 0 0, var(--tint, #2b45e0), #0a0f2c 58%, #060919);
+}
+.stage-back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(72px) saturate(1.2);
+  opacity: 0.22;
+  mix-blend-mode: luminosity;
+}
+.stage.is-adaptive .stage-back img {
+  opacity: 0.55;
+  mix-blend-mode: normal;
+}
+.stage-back::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, rgb(6 9 25 / 0.28), rgb(6 9 25 / 0.8));
+}
+.stage-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  padding: 14px 18px 0;
+  transition: opacity 400ms;
+}
+.stage-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(300px, 0.8fr) minmax(0, 1.2fr);
+  align-items: center;
+  gap: clamp(32px, 5vw, 88px);
+  min-height: 0;
+  padding: 0 clamp(28px, 6vw, 96px) 36px;
+}
+.stage-now {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  justify-self: end;
+  width: min(100%, 460px);
+}
+.stage-art {
+  width: min(100%, 46vh);
+}
+.stage-art .cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  box-shadow:
+    0 32px 80px -24px rgb(0 0 0 / 0.75),
+    0 8px 20px rgb(0 0 0 / 0.35);
+}
+.stage-art.has-canvas {
+  width: min(100%, 30vh);
+}
+.stage-art video {
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  object-fit: cover;
+  border-radius: 14px;
+  box-shadow: 0 32px 80px -24px rgb(0 0 0 / 0.75);
+}
+.stage-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.stage-title {
+  display: -webkit-box;
+  overflow: hidden;
+  padding-bottom: 0.08em;
+  font: 800 40px/1.06 var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.stage-artists {
+  margin-top: 8px;
+  color: var(--mute);
+  font-size: 17px;
+}
+.stage-controls {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+}
+.stage-controls .transport {
+  transition: opacity 400ms;
+}
+.stage-lyrics {
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  min-height: 0;
+}
+.stage.is-idle {
+  cursor: none;
+}
+.stage.is-idle .stage-top:not(:focus-within),
+.stage.is-idle .stage-controls .transport:not(:focus-within) {
+  opacity: 0;
+}
+
+.lyrics-stage .ly-scroll {
+  padding: 30vh 8px 45vh;
+  scrollbar-width: none;
+  mask-image: linear-gradient(transparent, #000 22%, #000 72%, transparent);
+}
+.lyrics-stage .ly-line {
+  padding: 10px 14px;
+  font-size: calc(var(--ly-size) * 1.75);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+.lyrics-stage.is-synced .ly-line {
+  color: var(--ink);
+  opacity: calc(0.72 - min(var(--d, 0), 4) * 0.07);
+  transition:
+    filter 320ms var(--ease),
+    opacity 320ms var(--ease);
+}
+:root[data-blur='on'] .lyrics-stage.is-synced .ly-line {
+  filter: blur(calc(min(var(--d, 0), 4) * 0.7px));
+}
+:root .lyrics-stage.is-synced .ly-line.is-active,
+:root .lyrics-stage.is-synced button.ly-line:hover,
+:root .lyrics-stage.is-synced button.ly-line:focus-visible {
+  filter: none;
+  opacity: 1;
+}
+.lyrics-stage .ly-gap {
+  font-size: calc(var(--ly-size) * 1.75);
+}
+.lyrics-stage .notice {
+  align-self: center;
+  margin: auto 0;
+  border-color: var(--seam-strong);
+}
+.lyrics-stage .ly-skeleton {
+  margin: auto 0;
+  padding: 0 14px;
+}
+.lyrics-stage .sk-lyric {
+  height: 32px;
+  margin-bottom: 26px;
+}
+
+@media (max-width: 900px) {
+  .stage-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 20px;
+    padding: 0 20px 20px;
+  }
+  .stage-now {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 16px 20px;
+    align-items: center;
+    justify-self: stretch;
+    width: 100%;
+  }
+  .stage-art {
+    width: 120px;
+  }
+  .stage-controls {
+    grid-column: 1 / -1;
+  }
+  .stage-title {
+    font-size: 28px;
+  }
+  .lyrics-stage .ly-scroll {
+    padding-top: 12vh;
+  }
+  .lyrics-stage .ly-line {
+    font-size: calc(var(--ly-size) * 1.3);
+  }
+}
+
+/* ------------------------------------------------------------ cover view */
+
+/* A cover up close. It sits over the page and the immersive stage, under menus and toasts. */
+.coverview {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: color-mix(in oklab, var(--ground) 92%, transparent);
+  cursor: zoom-out;
+  animation: coverview-in var(--t-fast) ease-out;
+}
+.coverview-fig {
+  display: grid;
+  gap: 14px;
+  width: min(100vh - 150px, 100vw - 56px, 920px);
+  margin: 0;
+  cursor: default;
+}
+.coverview-art {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--r-m);
+  background: center / contain no-repeat;
+  box-shadow: var(--shadow);
+  object-fit: contain;
+}
+.coverview-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.coverview-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin-right: auto;
+}
+.coverview-text strong {
+  overflow: hidden;
+  font: 600 15px/1.2 var(--font-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.coverview-text span {
+  color: var(--mute);
+  font: 500 13px/1.2 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes coverview-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coverview {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- toasts */
+
+.toasts {
+  position: fixed;
+  bottom: calc(var(--bar-h) + 18px);
+  left: 50%;
+  z-index: 90;
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+  translate: -50% 0;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 560px;
+  padding: 8px 8px 8px 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  box-shadow: var(--shadow);
+  color: var(--ground);
+  font-weight: 600;
+  pointer-events: auto;
+  animation: toast-in 220ms var(--ease);
+}
+.toast .text-button {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.toast .ib,
+.toast .ib:hover {
+  width: 30px;
+  height: 30px;
+  background: none;
+  color: inherit;
+}
+.toast > svg {
+  flex: none;
+  margin-left: -4px;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
