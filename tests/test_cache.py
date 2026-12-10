@@ -210,7 +210,6 @@ async def test_a_cancelled_waiter_does_not_stop_the_load() -> None:
     assert second.cancelled()
 
 
-@pytest.mark.xfail(reason="cache.py:63 hands the first caller's CancelledError to everyone waiting on the key")
 async def test_cancelling_the_first_caller_does_not_cancel_the_others() -> None:
     cache: TimedCache[str] = TimedCache()
     release = asyncio.Event()

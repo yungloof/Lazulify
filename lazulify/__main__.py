@@ -7,7 +7,6 @@ import asyncio
 import logging
 import socket
 import sys
-import webbrowser
 from pathlib import Path
 
 from . import __version__
@@ -33,6 +32,8 @@ async def _serve_forever(port: int, *, demo: bool, dev: bool, open_browser: bool
     runner = await serve(Core(demo=demo), port=port, dev=dev)
     print(f"Lazulify {__version__} em http://127.0.0.1:{port}  (Ctrl+C para sair)", flush=True)
     if open_browser:
+        import webbrowser
+
         webbrowser.open(f"http://127.0.0.1:{port}")
     try:
         await asyncio.Event().wait()
@@ -69,6 +70,13 @@ def main(argv: list[str] | None = None) -> None:
         load_dotenv(Path.cwd() / ".env")
     except ImportError:
         pass
+
+    # aiohttp builds its own table of file types on import. Python would first read every
+    # file type in the Windows registry (about 0.1 s) into a table nothing here consults;
+    # marking it as done only postpones that reading to whoever does ask for it.
+    import mimetypes
+
+    mimetypes.inited = True
 
     port = args.port if args.dev else _free_port(args.port)
     if not args.serve:

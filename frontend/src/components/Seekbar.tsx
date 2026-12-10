@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { seek } from '../lib/actions';
 import { clock } from '../lib/format';
+import { rendered } from '../lib/perf';
 import { currentPosition, useStore } from '../lib/store';
 
 /** The gold vein: playback position, drawn straight to the DOM so nothing re-renders per frame. */
@@ -8,9 +9,9 @@ export function Seekbar({ className = '' }: { className?: string }) {
   const trackUri = useStore((state) => state.player.track?.uri);
   const duration = useStore((state) => state.player.duration_ms || state.player.track?.duration_ms || 0);
   const isPlaying = useStore((state) => state.player.is_playing);
-  const stamp = useStore((state) => state.stamp);
   const canSeek = useStore((state) => !!state.player.track && state.player.allows.seek !== false);
 
+  rendered('Seekbar');
   const bar = useRef<HTMLDivElement>(null);
   const elapsed = useRef<HTMLSpanElement>(null);
   const tip = useRef<HTMLSpanElement>(null);
@@ -39,13 +40,20 @@ export function Seekbar({ className = '' }: { className?: string }) {
   useEffect(() => {
     last.current = { px: -1, text: '' };
     paint();
-    if (!isPlaying) return;
+    // A seek, or a report from the server, moves the position without this component rendering.
+    const stop = useStore.subscribe((state, before) => {
+      if (state.stamp !== before.stamp) paint();
+    });
+    if (!isPlaying) return stop;
     let frame = requestAnimationFrame(function loop() {
       paint();
       frame = requestAnimationFrame(loop);
     });
-    return () => cancelAnimationFrame(frame);
-  }, [isPlaying, stamp, trackUri, paint]);
+    return () => {
+      stop();
+      cancelAnimationFrame(frame);
+    };
+  }, [isPlaying, trackUri, paint]);
 
   const at = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();

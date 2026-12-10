@@ -5,6 +5,7 @@ import { playTrack, toggle } from '../lib/actions';
 import { ApiError, get, invalidate, post, useQuery } from '../lib/api';
 import { bytes, matches, plural, span } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { LocalLibrary, Track } from '../lib/types';
@@ -238,6 +239,7 @@ function FolderForm({ library, close }: { library: LocalLibrary; close: () => vo
 
 export function LocalView({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
   useTitle('Arquivos locais');
+  usePageReady(true);
   const query = useQuery<LocalLibrary>(PATH, 30_000);
   const library = query.data;
   const [filter, setFilter] = useState('');

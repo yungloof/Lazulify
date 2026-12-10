@@ -3,6 +3,7 @@ import { ChartNoAxesColumn } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { plural, span } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { useStore } from '../lib/store';
 import type { Card, Stats, StatsRange, Track } from '../lib/types';
 import { Cards } from '../components/Cards';
@@ -44,6 +45,7 @@ export function StatsView({ scroller }: { scroller: RefObject<HTMLElement | null
   const [range, setRange] = useState<StatsRange>('short_term');
   const stats = useQuery<Stats>(allowed ? `/api/stats?range=${range}` : null, 900_000);
   const data = stats.data;
+  usePageReady(!!data || (!!session && !allowed));
   const lead = data?.artists[0];
   const related = useQuery<Card[]>(lead ? `/api/artist/${lead.id}/related` : null, 3_600_000);
   const albums = useMemo(() => topAlbums(data?.tracks ?? []), [data]);
@@ -134,7 +136,7 @@ export function StatsView({ scroller }: { scroller: RefObject<HTMLElement | null
           <ol className="album-counts">
             {albums.map((album) => (
               <li key={album.uri}>
-                <Cover src={album.image} color={album.color} className="ac-cover" />
+                <Cover src={album.image} color={album.color} className="ac-cover" size={48} />
                 <span className="ac-text">
                   <UriLink uri={album.uri} className="ac-name quiet-link">
                     {album.name}

@@ -23,7 +23,7 @@ function subtitle(card: Card): string {
   return '';
 }
 
-const Tile = memo(function Tile({ card, rank }: { card: Card; rank?: number }) {
+const Tile = memo(function Tile({ card, rank, size }: { card: Card; rank?: number; size: number }) {
   const active = useStore((state) => state.player.context_uri === card.uri);
   const playing = useStore((state) => state.player.context_uri === card.uri && state.player.is_playing);
   const to = uriPath(card.uri);
@@ -46,7 +46,7 @@ const Tile = memo(function Tile({ card, rank }: { card: Card; rank?: number }) {
   return (
     <li className={`card${active ? ' is-playing' : ''}`} onContextMenu={menu}>
       <Link to={to} warm={uriQuery(card.uri)} className="card-link">
-        <Cover src={card.image_lg ?? card.image} color={card.color} kind={card.type} className="card-art" />
+        <Cover src={card.image_lg ?? card.image} color={card.color} kind={card.type} className="card-art" size={size} />
         <span className="card-name">
           {rank != null && <span className="card-rank">{rank}</span>}
           {card.name}
@@ -74,10 +74,13 @@ export function Cards({ items, row = false, ranked = false, label }: { items: Ca
   const width = useWidth(ref);
   const columns = Math.max(2, Math.floor((width + GAP) / (MIN + GAP)));
   const shown = row && width > 0 ? items.slice(0, columns) : items;
+  // Covers are asked for at the size of a tile, in steps so that resizing the window does not re-ask.
+  const tile = width > 0 ? (width - GAP * (columns - 1)) / columns : MIN;
+  const size = Math.ceil(tile / 40) * 40;
   return (
     <ul className="cards" ref={ref} aria-label={label} style={{ ['--columns' as string]: columns }}>
       {shown.map((card, index) => (
-        <Tile card={card} key={card.uri} rank={ranked ? index + 1 : undefined} />
+        <Tile card={card} key={card.uri} rank={ranked ? index + 1 : undefined} size={size} />
       ))}
     </ul>
   );

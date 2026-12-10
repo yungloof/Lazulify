@@ -22,7 +22,7 @@ from .config import WEB_DIR
 from .covers import CoverError
 from .lyrics import LyricsUnavailable
 from .players import PlayerError
-from .service import Core, NotFound, NotSignedIn
+from .service import ASKED, Core, NotFound, NotSignedIn
 from .sources import LocalFileMissing
 
 Json = dict[str, Any]
@@ -370,6 +370,9 @@ async def index(request: web.Request) -> web.StreamResponse:
 
 @web.middleware
 async def static_cache(request: web.Request, handler: Callable[[web.Request], Awaitable[web.StreamResponse]]) -> web.StreamResponse:
+    if request.method == "GET" and request.path.startswith("/api/"):
+        # Exactly as the interface wrote it, so a "stale" message names a path it knows.
+        ASKED.set(request.path_qs)
     response = await handler(request)
     if request.path.startswith("/assets/"):
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

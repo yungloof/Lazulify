@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Disc3, ListMusic, Search, UserRound, X, type LucideIcon } from 'lucide-react';
 import { matches, plural } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { useHasLibrary, useWholeLibrary } from '../lib/library';
 import { navigate } from '../lib/router';
 import { Cards } from '../components/Cards';
@@ -53,6 +54,7 @@ export function LibraryView({ shelf }: { shelf: Shelf }) {
   const [filter, setFilter] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   useTitle(about.title);
+  usePageReady(!hasLibrary || !library.loading, shelf);
 
   useEffect(() => {
     setFilter('');

@@ -2,6 +2,7 @@ import type { RefObject } from 'react';
 import { useQuery } from '../lib/api';
 import { fullDate, kindLabel, plural, span } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import type { Album } from '../lib/types';
 import { Cards } from '../components/Cards';
 import { MoreButton, PageHead, PlayContext, SaveButton, ShuffleContext } from '../components/PageHead';
@@ -12,6 +13,7 @@ export function AlbumView({ id, scroller }: { id: string; scroller: RefObject<HT
   const album = useQuery<Album>(`/api/album/${id}`, 600_000);
   const data = album.data;
   useTitle(data?.name);
+  usePageReady(!!data);
 
   if (!data) {
     return (

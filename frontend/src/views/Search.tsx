@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { Search } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import type { Card, Home, SearchResults } from '../lib/types';
 import { Cards } from '../components/Cards';
 import { TrackTable } from '../components/TrackTable';
@@ -54,6 +55,7 @@ export function SearchView({ q, scroller }: { q: string; scroller: RefObject<HTM
   if (query.data) last.current = query.data;
   if (!q) last.current = undefined;
   const results = query.data ?? last.current;
+  usePageReady(!q || !!query.data, q);
 
   useEffect(() => {
     if (!q) setScope('all');

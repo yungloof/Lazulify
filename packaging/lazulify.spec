@@ -93,6 +93,18 @@ excludes = [
     "setuptools",
     "pkg_resources",
     "PyInstaller",
+    # Standard library the dependency scan drags in and nothing here runs: the process pool
+    # behind concurrent.futures (and the start-up hook PyInstaller adds for it), cffi's
+    # compiler driver, the help() texts, the pure-Python twin of _decimal, FTP for urllib.
+    "multiprocessing",
+    "xmlrpc",
+    "distutils",
+    "_osx_support",
+    "_aix_support",
+    "pydoc_data",
+    "_pydecimal",
+    "ftplib",
+    "rlcompleter",
 ]
 
 
@@ -128,7 +140,10 @@ a = Analysis(  # noqa: F821
     runtime_hooks=[],
     excludes=excludes,
     noarchive=False,
-    optimize=0,
+    # Bytecode without docstrings and asserts: less to read and unpack at every start. Checked
+    # in pywebview, SpotAPI, aiohttp, pythonnet and clr_loader: none reads a docstring at run
+    # time (only SpotAPI's excluded cli/mcp do) and their few asserts only narrow types.
+    optimize=2,
 )
 pyz = PYZ(a.pure)  # noqa: F821
 exe = EXE(  # noqa: F821

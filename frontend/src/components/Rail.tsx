@@ -78,7 +78,7 @@ function LibraryItem({ item, current, open }: { item: Item; current: boolean; op
             playContext(item.uri);
           }}
         >
-          <Cover src={item.image} kind={item.type} />
+          <Cover src={item.image} kind={item.type} size={44} />
         </span>
         {open && (
           <span className="lib-text">

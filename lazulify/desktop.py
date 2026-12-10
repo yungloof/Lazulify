@@ -11,6 +11,11 @@ Two windows share one browser profile kept in Lazulify's data folder:
 
 The one value read out of the second window is the ``sp_dc`` session cookie. It goes straight
 to SpotAPI in memory: never to disk, a log, the interface, or anywhere that is not Spotify.
+
+Start-up is ordered for the window to appear as soon as possible. The loopback port is taken
+at once, the server (aiohttp, SpotAPI, the Core) is imported and built on its own thread, and
+meanwhile the main thread loads .NET and WebView2 and shows the window. A page that asks
+before the server is up simply waits in the port's queue.
 """
 
 from __future__ import annotations
@@ -20,18 +25,26 @@ import ctypes
 import hashlib
 import logging
 import os
+import socket
 import sys
 import threading
-from collections.abc import Coroutine
-from typing import Any
+from collections.abc import Callable, Coroutine
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import webview  # type: ignore[import-untyped]
-from spotapi.types import LoginExpired
 
-from .config import APP_NAME, WEB_DIR, data_dir
-from .server import serve
-from .service import Core
+from .config import APP_NAME, WEB_DIR, Settings, data_dir
+
+if TYPE_CHECKING:
+    from spotapi.types import LoginExpired
+
+    from .service import Core
+else:
+    # The server side is imported by Backend's thread while the window opens (see _work),
+    # which also puts SpotAPI's LoginExpired here before anything can sign in.
+    class LoginExpired(Exception):
+        """Stands in until SpotAPI is imported; never raised."""
 
 log = logging.getLogger("lazulify.desktop")
 
@@ -52,37 +65,75 @@ Json = dict[str, Any]
 class Backend:
     """The local server on its own event loop and thread, beside the native one."""
 
-    def __init__(self, *, port: int, demo: bool, dev: bool) -> None:
+    def __init__(
+        self, *, port: int, demo: bool, dev: bool, on_core: Callable[[Core], None] | None = None
+    ) -> None:
         self.loop = asyncio.new_event_loop()
         self.core: Core | None = None
+        self.on_core = on_core
         self._runner: Any = None
         self._ready = threading.Event()
         self._error: BaseException | None = None
+        # Listening from the first moment: the window can ask for its page while the server
+        # is still being imported, and the request waits here instead of being refused.
+        self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            self._socket.bind(("127.0.0.1", port))
+            self._socket.listen(128)
+        except OSError:
+            self._socket.close()
+            raise
         self._thread = threading.Thread(
             target=self._work, args=(port, demo, dev), name="lazulify-server", daemon=True
         )
 
-    def start(self) -> Core:
+    def begin(self) -> None:
+        """Start importing and building the server, without waiting for it."""
         self._thread.start()
-        if not self._ready.wait(60):
+
+    def wait(self, timeout: float = 60) -> Core:
+        """The Core, once the server answers. Raises what stopped it from starting."""
+        if not self._ready.wait(timeout):
             raise RuntimeError("O servidor local não iniciou a tempo.")
         if self._error is not None:
             raise self._error
         assert self.core is not None
         return self.core
 
+    def start(self) -> Core:
+        self.begin()
+        return self.wait()
+
     def _work(self, port: int, demo: bool, dev: bool) -> None:
         asyncio.set_event_loop(self.loop)
 
         async def boot() -> None:
+            global LoginExpired
+            from aiohttp import web
+            from spotapi.types import LoginExpired
+
+            from . import __version__
+            from .server import create_app
+            from .service import Core
+
             self.core = Core(demo=demo)
-            self._runner = await serve(self.core, port=port, dev=dev)
+            if self.on_core is not None:
+                self.on_core(self.core)
+            # The same as server.serve(), on the socket that is already listening.
+            runner = web.AppRunner(create_app(self.core, port=port, dev=dev), access_log=None)
+            await runner.setup()
+            self._runner = runner
+            await web.SockSite(runner, self._socket).start()
+            logging.getLogger("lazulify.server").info(
+                "Lazulify %s em http://127.0.0.1:%s", __version__, port
+            )
 
         try:
             self.loop.run_until_complete(boot())
         except BaseException as error:
             self._error = error
             self._ready.set()
+            self._socket.close()
             self.loop.close()
             return
         self._ready.set()
@@ -109,6 +160,13 @@ class Backend:
             if self._runner is not None:
                 await self._runner.cleanup()
 
+        if not self._thread.is_alive():
+            self._socket.close()
+            return
+        # Closed while still starting: let the start finish, then shut down in order.
+        self._ready.wait(60)
+        if self._error is not None:
+            return
         try:
             self.call(shut(), 15)
         except Exception as error:
@@ -120,9 +178,8 @@ class Backend:
 class Shell:
     """Own the two windows and answer the few things only a native window can do."""
 
-    def __init__(self, backend: Backend, core: Core, *, demo: bool) -> None:
+    def __init__(self, backend: Backend, *, demo: bool) -> None:
         self.backend = backend
-        self.core = core
         self.demo = demo
         self.main: Any = None
         self.spotify: Any = None
@@ -136,9 +193,34 @@ class Shell:
         self._importing = False
         self._imported: bytes | None = None
 
+    @property
+    def core(self) -> Core:
+        """The Core; anything that needs it before the server is up waits for it here."""
+        return self.backend.wait()
+
+    def attach(self, core: Core) -> None:
+        """Called by the backend as soon as the Core exists, before the first request."""
+        core.desktop = {"available": True, "command": self.command, "on_logout": self.forget}
+
+    def watch(self) -> None:
+        """Beside the open window: if the server cannot start, close instead of staying blank."""
+        try:
+            self.backend.wait()
+        except BaseException as error:
+            log.error("the local server did not start (%s)", type(error).__name__)
+            self._quitting = True
+            for window in (self.spotify, self.main):
+                try:
+                    if window is not None:
+                        window.destroy()
+                except Exception:
+                    pass
+
     # ------------------------------------------------------------- windows
     def open_windows(self, url: str) -> None:
-        saved = self.core.settings.get("window")
+        # Read straight from the settings file: the Core that owns it is still being built.
+        settings = Settings()
+        saved = settings.get("window")
         size = DEFAULT_SIZE
         maximized = False
         if isinstance(saved, dict):
@@ -161,12 +243,11 @@ class Shell:
         self.main.events.restored += self._on_restored
         self.main.events.closing += self._main_closing
         self.main.events.closed += self._main_closed
-        self.core.desktop = {"available": True, "command": self.command, "on_logout": self.forget}
         if self.demo:
             return
         self.spotify = webview.create_window(
             f"Spotify · motor de áudio do {APP_NAME}",
-            PLAYER_URL if self._engine_on() else SESSION_URL,
+            PLAYER_URL if settings.get("audio_engine") else SESSION_URL,
             width=1100,
             height=780,
             min_size=(480, 600),
@@ -447,16 +528,19 @@ def run(*, port: int, demo: bool = False, dev: bool = False) -> None:
     )
     _taskbar_identity()
     backend = Backend(port=port, demo=demo, dev=dev)
-    core = backend.start()
-    shell = Shell(backend, core, demo=demo)
+    shell = Shell(backend, demo=demo)
+    backend.on_core = shell.attach
+    backend.begin()
     try:
         shell.open_windows("http://localhost:5173/" if dev else f"http://127.0.0.1:{port}/")
         icon = WEB_DIR / "icon.ico"
         webview.start(
+            shell.watch,
             private_mode=False,
             storage_path=str(data_dir() / "webview"),
             debug=dev,
             icon=str(icon) if icon.is_file() else None,
         )
+        backend.wait()  # the window is closed: if the server never started, say why
     finally:
         backend.stop()

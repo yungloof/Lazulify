@@ -3,6 +3,7 @@ import { History } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { plural } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { useRecent } from '../lib/recent';
 import { useStore } from '../lib/store';
 import type { Card } from '../lib/types';
@@ -21,6 +22,7 @@ export function RecentsView({ scroller }: { scroller: RefObject<HTMLElement | nu
   const account = useQuery<Recents>(signedIn ? '/api/recents' : null, 60_000);
   const tracks = useMemo(() => played.map((row) => row.track), [played]);
   const cards = account.data?.items ?? [];
+  usePageReady(true);
 
   return (
     <div className="page">

@@ -1,5 +1,6 @@
-import { ApiError, post } from './api';
-import { command, currentPosition, useStore } from './store';
+import { ApiError, peek, post } from './api';
+import { uriQuery } from './router';
+import { command, currentPosition, resync, useStore } from './store';
 import type { Device, PlayerState, RepeatMode, Source, Track } from './types';
 
 /**
@@ -38,6 +39,8 @@ type Engine = {
 const store = () => useStore.getState();
 const fail = (error: unknown, fallback: string) =>
   store().toast(error instanceof ApiError ? error.message : fallback, 'error');
+/** Spotify has somewhere to play: a change can be shown before it is confirmed. */
+const canPlay = () => store().player.status === 'ready' || store().player.status === 'idle';
 const quietSpotify = () => void post('/api/player/pause').catch(() => undefined);
 
 /* ---------------------------------------------------------------- Spotify */
@@ -64,8 +67,22 @@ const web: Engine = {
     void command(player.is_playing ? 'pause' : 'resume');
   },
 
-  next: () => void command('next'),
-  previous: () => void command('previous'),
+  /** The queue already says what comes next, so the bar shows it before Spotify answers. */
+  next() {
+    const { player } = store();
+    const upcoming = player.queue[0];
+    if (upcoming && player.track && player.status !== 'signed_out') {
+      store().patchPlayer({ queue: player.queue.slice(1) }, false);
+      store().patchPlayer({ track: upcoming, is_playing: true, position_ms: 0, duration_ms: upcoming.duration_ms });
+    }
+    void command('next');
+  },
+
+  /** Past the first seconds, "previous" restarts the track: that much is known at once. */
+  previous() {
+    if (store().player.track && currentPosition() > 3000) store().patchPlayer({ position_ms: 0 });
+    void command('previous');
+  },
 
   seek(positionMs) {
     store().patchPlayer({ position_ms: positionMs });
@@ -87,9 +104,10 @@ const web: Engine = {
     if (volumeTimer) return;
     volumeTimer = window.setTimeout(() => {
       volumeTimer = 0;
-      void post('/api/player/volume', { percent: volumeWanted }).catch((error: unknown) =>
-        fail(error, 'Não deu para mudar o volume.'),
-      );
+      void post('/api/player/volume', { percent: volumeWanted }).catch((error: unknown) => {
+        fail(error, 'Não deu para mudar o volume.');
+        resync();
+      });
     }, 90);
   },
 
@@ -110,9 +128,20 @@ const web: Engine = {
     }
     return command('queue_add', { uri: track.uri });
   },
-  queueRemove: (uid) => void command('queue_remove', { uid }),
-  queueJump: (uid) => void command('queue_jump', { uid }),
-  queueClear: () => void command('queue_clear'),
+  queueRemove(uid) {
+    store().patchPlayer({ queue: store().player.queue.filter((entry) => entry.uid !== uid) });
+    void command('queue_remove', { uid });
+  },
+  queueJump(uid) {
+    const { player } = store();
+    const target = player.queue.find((entry) => entry.uid === uid);
+    if (target) store().patchPlayer({ track: target, is_playing: true, position_ms: 0, duration_ms: target.duration_ms });
+    void command('queue_jump', { uid });
+  },
+  queueClear() {
+    store().patchPlayer({ queue: store().player.queue.filter((entry) => entry.provider !== 'queue') });
+    void command('queue_clear');
+  },
   sleep: (seconds) => command('sleep', { seconds }),
 
   halt() {
@@ -405,13 +434,20 @@ function takeOver(kind: Source['kind']): Engine {
 export async function begin(request: PlayRequest, step?: () => void): Promise<boolean> {
   const mine = (ticket += 1);
   const { track } = request;
+  // A Spotify track asked for while Spotify is the one sounding will almost always play
+  // there: the bar shows it now, and is put right if the answer turns out otherwise.
+  const ahead = active === web && track.uri.startsWith('spotify:') && canPlay();
+  if (ahead) store().patchPlayer({ track, is_playing: true, position_ms: 0, duration_ms: track.duration_ms });
   let source: Source;
   try {
     source = await post<Source>('/api/source', {
       track: { uri: track.uri, name: track.name, artists: track.artists, album: track.album, duration_ms: track.duration_ms },
     });
   } catch (error) {
-    if (mine === ticket) fail(error, 'Não deu para começar essa faixa.');
+    if (mine === ticket) {
+      fail(error, 'Não deu para começar essa faixa.');
+      if (ahead) resync();
+    }
     return false;
   }
   if (mine !== ticket) return false;
@@ -426,6 +462,17 @@ export async function begin(request: PlayRequest, step?: () => void): Promise<bo
 export function beginContext(uri: string, shuffled = false) {
   ticket += 1;
   takeOver('web');
+  const { player } = store();
+  if (canPlay()) {
+    // The page's play button answers at once; with the page in hand, so does the bar.
+    const page = /^spotify:(album|playlist):/.test(uri) ? peek<{ tracks?: Track[] }>(uriQuery(uri) ?? '') : undefined;
+    const first = shuffled || player.shuffle ? undefined : page?.tracks?.find((entry) => entry.playable);
+    store().patchPlayer({
+      context_uri: uri,
+      is_playing: true,
+      ...(first ? { track: first, position_ms: 0, duration_ms: first.duration_ms } : null),
+    });
+  }
   const started = command('play', { uri, context: uri });
   // Shuffle goes on once the context is playing, so it applies to this one.
   if (shuffled && !store().player.shuffle) void started.then((ok) => ok && web.setShuffle(true));

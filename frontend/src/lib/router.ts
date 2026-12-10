@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { routeStarted } from './perf';
 
 export type RouteName =
   | 'home'
@@ -44,7 +45,9 @@ function parse(hash: string): Route {
 }
 
 function emit() {
+  const before = current;
   current = parse(location.hash);
+  if (current.key !== before.key || current.q !== before.q) routeStarted(current.q ? `${current.key}?q=${current.q}` : current.key);
   listeners.forEach((listener) => listener());
 }
 
@@ -120,3 +123,25 @@ export function uriQuery(uri: string | null | undefined): string | null {
 }
 
 export const searchPath = (q: string) => (q ? `#/search?q=${encodeURIComponent(q)}` : '#/search');
+
+/** The API path behind an in-app address (`#/album/…`), for warming a page before it opens. */
+export function pageQuery(to: string): string | null {
+  const route = parse(to);
+  switch (route.name) {
+    case 'home':
+      return '/api/home';
+    case 'album':
+    case 'artist':
+      return `/api/${route.name}/${route.id}`;
+    case 'playlist':
+      return `/api/playlist/${route.id}?offset=0`;
+    case 'liked':
+      return '/api/liked?offset=0';
+    case 'library':
+      return '/api/library';
+    case 'search':
+      return route.q ? `/api/search?q=${encodeURIComponent(route.q)}` : '/api/home';
+    default:
+      return null;
+  }
+}

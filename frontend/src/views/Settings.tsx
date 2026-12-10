@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { ApiError, invalidate, post, useQuery } from '../lib/api';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { shortcuts } from '../lib/keys';
 import {
   columnNames,
@@ -321,6 +322,7 @@ function LyricSources() {
 
 export function SettingsView() {
   useTitle('Configurações');
+  usePageReady(true);
   const session = useStore((state) => state.session);
   const settings = useSettings();
 

@@ -24,6 +24,11 @@ class TimedCache(Generic[T]):
         self._items: OrderedDict[Hashable, tuple[float, T]] = OrderedDict()
         self._pending: dict[Hashable, asyncio.Future[T]] = {}
 
+    @property
+    def ttl(self) -> float:
+        """The lifetime of an entry that asks for none of its own."""
+        return self._ttl
+
     def get(self, key: Hashable) -> T | None:
         entry = self._items.get(key)
         if entry is None:
@@ -54,21 +59,28 @@ class TimedCache(Generic[T]):
         if cached is not None:
             return cached
         pending = self._pending.get(key)
-        if pending is not None:
-            return await asyncio.shield(pending)
-        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        self._pending[key] = future
+        if pending is None:
+            # The load is a task of its own: whoever asked first can give up (a closed page,
+            # a cancelled request) without taking the answer away from the others.
+            pending = asyncio.ensure_future(self._load(key, loader, ttl))
+            self._pending[key] = pending
+            pending.add_done_callback(_retrieve)
+        return await asyncio.shield(pending)
+
+    async def _load(self, key: Hashable, loader: Callable[[], Awaitable[T]], ttl: float | None) -> T:
         try:
             value = await loader()
-        except BaseException as error:
-            if not future.done():
-                future.set_exception(error)
-                future.exception()  # mark retrieved so an unawaited failure does not warn
-            raise
-        else:
-            if not future.done():
-                future.set_result(value)
             self.put(key, value, ttl=ttl)
             return value
         finally:
             self._pending.pop(key, None)
+
+    def cancel_pending(self) -> None:
+        """Stop every load still running (the app is closing)."""
+        for pending in list(self._pending.values()):
+            pending.cancel()
+
+
+def _retrieve(future: asyncio.Future[Any]) -> None:
+    if not future.cancelled():
+        future.exception()  # mark retrieved so a failure nobody waited for does not warn

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import { ListMusic, Maximize2, MicVocal, Volume1, Volume2, VolumeX } from 'lucide-react';
 import { setVolume, toggleMute } from '../lib/actions';
+import { rendered } from '../lib/perf';
 import { navigate } from '../lib/router';
 import { useStore } from '../lib/store';
 import { DevicePicker } from './Devices';
@@ -13,6 +14,7 @@ function Volume() {
   const hasDevice = useStore((state) => !!state.player.device);
   const [local, setLocal] = useState<number | null>(null);
   const settle = useRef(0);
+  rendered('Volume');
   const value = local ?? remote ?? 0;
   const Icon = value === 0 ? VolumeX : value < 50 ? Volume1 : Volume2;
 
@@ -85,6 +87,7 @@ export function PlayerBar() {
   const togglePanel = useStore((state) => state.togglePanel);
   const setImmersive = useStore((state) => state.setImmersive);
   const signedOut = status === 'signed_out';
+  rendered('PlayerBar');
 
   return (
     <footer className="bar" aria-label="Player">
@@ -98,7 +101,7 @@ export function PlayerBar() {
               title="Tela imersiva (F)"
               onClick={() => setImmersive(true)}
             >
-              <Cover src={track.image} color={track.color} eager />
+              <Cover src={track.image} color={track.color} eager size={60} />
             </button>
             <div className="bar-meta">
               <UriLink uri={track.album?.uri} className="bar-title quiet-link">

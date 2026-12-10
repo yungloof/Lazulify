@@ -16,7 +16,8 @@ import { ArrowDown, ArrowUp, ChevronsUpDown, Clock, Copy, Disc3, Ellipsis, Heart
 import { copyLink, playTrack, queueAdd, syncLiked, toggle, toggleLiked } from '../lib/actions';
 import { added, clock, count } from '../lib/format';
 import { useWidth } from '../lib/hooks';
-import { isSpotify, navigate, uriPath } from '../lib/router';
+import { rendered } from '../lib/perf';
+import { isSpotify, navigate, uriPath, uriQuery } from '../lib/router';
 import { useSettings, type Column } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { Track } from '../lib/types';
@@ -61,8 +62,8 @@ function trackMenu(track: Track, context: string | null | undefined, list: Track
       run: () => void toggleLiked(track.uri),
     },
     null,
-    { label: 'Ir para o álbum', icon: Disc3, run: () => album && navigate(album), disabled: !album },
-    { label: 'Ir para o artista', icon: UserRound, run: () => artist && navigate(artist), disabled: !artist },
+    { label: 'Ir para o álbum', icon: Disc3, run: () => album && navigate(album), disabled: !album, warm: uriQuery(track.album?.uri) },
+    { label: 'Ir para o artista', icon: UserRound, run: () => artist && navigate(artist), disabled: !artist, warm: uriQuery(track.artists[0]?.uri) },
     {
       label: 'Ver capa',
       icon: ImageIcon,
@@ -104,6 +105,7 @@ const Row = memo(function Row({
   showArtists,
   onSelect,
 }: RowProps) {
+  rendered('TrackRow');
   const active = state !== 'idle';
   const play = () => (active ? toggle() : playTrack(track, context, list));
   const menu = (event: MouseEvent) => {
@@ -148,7 +150,7 @@ const Row = memo(function Row({
         </button>
       </div>
       <div role="cell" className="tc tc-title">
-        {variant !== 'album' && <Cover src={track.image} color={track.color} className="tcover" />}
+        {variant !== 'album' && <Cover src={track.image} color={track.color} className="tcover" size={40} />}
         <div className="tt">
           <span className="tname">{track.name}</span>
           {(showArtists || track.explicit) && (
@@ -244,6 +246,7 @@ export function TrackTable({
   onNearEnd,
   label,
 }: Props) {
+  rendered('TrackTable');
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const width = useWidth(root);

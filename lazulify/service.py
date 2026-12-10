@@ -6,6 +6,7 @@ import asyncio
 import contextvars
 import logging
 import os
+import time
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Callable
 from contextlib import aclosing, asynccontextmanager
@@ -20,6 +21,7 @@ from spotapi.types import LoginExpired, SpotAPIError
 from . import __version__, covers, lyrics, shape
 from .cache import TimedCache
 from .config import Settings, data_dir
+from .diskcache import DiskCache, dumps, scope_for
 from .players import DemoPlayer, LivePlayer, PlayerError
 from .sources import LocalLibrary, Source, resolve_source
 
@@ -35,6 +37,7 @@ CHARTS: tuple[tuple[str, str], ...] = (
     ("Top Songs Global", "37i9dQZEVXbNG2KDcFcKOF"),
 )
 PAGE = 100
+RENEW_DELAY = 0.05
 
 
 class NotFound(Exception):
@@ -46,6 +49,10 @@ class NotSignedIn(Exception):
 
 
 _DEPTH: contextvars.ContextVar[int] = contextvars.ContextVar("lazulify_borrow_depth", default=0)
+#: The path the interface asked for, so it can be told when that answer was built on an old copy.
+ASKED: contextvars.ContextVar[str | None] = contextvars.ContextVar("lazulify_asked_path", default=None)
+#: Inside a read that goes to Spotify, everything it needs is read fresh too, never from an old copy.
+_FRESH: contextvars.ContextVar[bool] = contextvars.ContextVar("lazulify_fresh", default=False)
 
 
 class Gate:
@@ -143,6 +150,8 @@ class Core:
         self.user: Json | None = None
         self.player: LivePlayer | DemoPlayer | None = None
         self.cache: TimedCache[Any] = TimedCache(size=600, ttl=600)
+        self.disk = DiskCache(data_dir() / "cache")
+        self._old: dict[tuple[Any, ...], set[str]] = {}
         self.tracks = TrackIndex()
         self.lyrics_store = lyrics.LyricsStore(data_dir() / "lyrics")
         self._lyrics_missing: set[str] = set()
@@ -183,6 +192,7 @@ class Core:
             self._push_handle.cancel()
         for task in list(self._tasks):
             task.cancel()
+        self.cache.cancel_pending()
         await asyncio.gather(*self._tasks, return_exceptions=True)
         await self.local.close()
         async with self.gate.exclusive():
@@ -292,6 +302,8 @@ class Core:
             await self._drop_session()
             self.catalogue = Catalogue(language=LANGUAGE)
             self._catalogue_open = False
+            # Signing out leaves nothing of the catalogue behind, for any account.
+            await asyncio.to_thread(self.disk.clear)
         self._emit({"type": "session", "data": self.session_info()})
         self._push_player()
 
@@ -299,6 +311,7 @@ class Core:
         """Release the player first, then the catalogue, then the borrowed client."""
         self._epoch += 1
         self.cache.clear()
+        self._old.clear()
         player = self.player if not self.demo else None
         if player is not None:
             self.player = None
@@ -386,16 +399,123 @@ class Core:
                     self._catalogue_open = True
         return self.catalogue
 
-    async def _cached(self, key: tuple[Any, ...], loader: Callable[[], Any], ttl: float | None = None) -> Any:
-        async def guarded() -> Any:
-            async with self.gate.borrow():
-                try:
-                    return await loader()
-                except LoginExpired:
-                    self._spawn(self._expired(), "lazulify-expired")
-                    raise
+    def _scope(self) -> str:
+        return scope_for((self.user or {}).get("username"))
 
-        return await self.cache.fetch((key[0], self._epoch, *key[1:]), guarded, ttl=ttl)
+    async def _cached(
+        self,
+        key: tuple[Any, ...],
+        loader: Callable[[], Any],
+        ttl: float | None = None,
+        *,
+        disk: bool = False,
+        seen: Callable[[Any], None] | None = None,
+    ) -> Any:
+        """Answer from memory, else from disk while Spotify is asked again, else from Spotify.
+
+        ``disk`` keeps the answer for the next time the app opens. An old copy from disk is
+        handed over at once and renewed behind the scenes; when the new one differs, every
+        path that was answered with the old one gets a ``stale`` message. ``seen`` is shown
+        each answer read from disk, so its tracks are known again.
+        """
+        epoch = self._epoch
+        full = (key[0], epoch, *key[1:])
+
+        async def guarded() -> Any:
+            token = _FRESH.set(True)
+            try:
+                async with self.gate.borrow():
+                    try:
+                        return await loader()
+                    except LoginExpired:
+                        self._spawn(self._expired(), "lazulify-expired")
+                        raise
+            finally:
+                _FRESH.reset(token)
+
+        if not disk:
+            return await self.cache.fetch(full, guarded, ttl=ttl)
+
+        scope = self._scope()
+        generation = self.disk.generation
+
+        async def kept() -> Any:
+            value = await guarded()
+            if self._epoch == epoch:
+                self._keep(scope, key, value, generation)
+            return value
+
+        if _FRESH.get():
+            if full in self._old:  # what memory holds is the old copy: read past it
+                value = await kept()
+                if self._epoch == epoch:
+                    self.cache.put(full, value, ttl=ttl)
+                return value
+            return await self.cache.fetch(full, kept, ttl=ttl)
+
+        asked = ASKED.get()
+        cached = self.cache.get(full)
+        if cached is None and full not in self._old:
+            stored = self.disk.load(scope, key)
+            if stored is not None:
+                saved_at, cached = stored
+                if cached is None:
+                    return await self.cache.fetch(full, kept, ttl=ttl)
+                if seen is not None:
+                    try:
+                        seen(cached)
+                    except (KeyError, TypeError, AttributeError):
+                        pass
+                life = self.cache.ttl if ttl is None else ttl
+                age = time.time() - saved_at
+                if 0 <= age < life:
+                    self.cache.put(full, cached, ttl=life - age)
+                    return cached
+                # Old, but good enough to show now. Memory keeps it until the new one arrives.
+                self.cache.put(full, cached, ttl=ttl)
+                self._old[full] = set()
+                self._spawn(self._renew(full, epoch, kept, ttl, cached), "lazulify-renew")
+        if cached is None:
+            return await self.cache.fetch(full, kept, ttl=ttl)
+        if asked and full in self._old:
+            self._old[full].add(asked)
+        return cached
+
+    async def _renew(self, full: tuple[Any, ...], epoch: int, load: Callable[[], Any], ttl: float | None, old: Any) -> None:
+        """Read again what was answered from an old copy, and say so when it changed."""
+        try:
+            # The answer that is going out now comes first; the renewal can wait a moment.
+            await asyncio.sleep(RENEW_DELAY)
+            value = await load()
+        except Exception as error:
+            log.debug("renewing %s failed (%s); the old copy stays", full[0], type(error).__name__)
+            if self._epoch == epoch:
+                self._old.pop(full, None)
+            return
+        if self._epoch != epoch:
+            return
+        paths = self._old.pop(full, set())
+        self.cache.put(full, value, ttl=ttl)
+        try:
+            same = dumps(value) == dumps(old)
+        except (TypeError, ValueError):
+            same = False
+        if not same:
+            self._stale(paths)
+
+    def _stale(self, paths: Any) -> None:
+        """Tell the interface that what it got for these paths has a newer answer now."""
+        for path in sorted(paths):
+            self._emit({"type": "stale", "path": path, "data": {"path": path}})
+
+    def _keep(self, scope: str, key: tuple[Any, ...], value: Any, generation: int | None = None) -> None:
+        if value is None or self._closed:
+            return
+        # Turned into bytes here, where nothing else can be changing the answer; written elsewhere.
+        data = self.disk.encode(key, value)
+        if data is not None:
+            mark = self.disk.generation if generation is None else generation
+            self._spawn(asyncio.to_thread(self.disk.write, scope, key, data, generation=mark), "lazulify-keep")
 
     async def _expired(self) -> None:
         await self.logout()
@@ -413,7 +533,9 @@ class Core:
             self.tracks.put_many(result["tracks"])
             return result
 
-        return await self._cached(("search", query.lower()), load, ttl=180)
+        return await self._cached(
+            ("search", query.lower()), load, ttl=180, disk=True, seen=lambda found: self.tracks.put_many(found["tracks"])
+        )
 
     async def album(self, ident: str) -> Json:
         uri = f"spotify:album:{ident}"
@@ -437,7 +559,9 @@ class Core:
             self.tracks.put_many(result["tracks"])
             return result
 
-        return await self._cached(("album", ident), load)
+        return await self._cached(
+            ("album", ident), load, disk=True, seen=lambda found: self.tracks.put_many(found["tracks"])
+        )
 
     async def artist(self, ident: str) -> Json:
         uri = f"spotify:artist:{ident}"
@@ -451,10 +575,21 @@ class Core:
             result = shape.artist_overview(raw, uri)
             if result is None:
                 raise NotFound(uri)
-            await self._enrich(result["top_tracks"])
+            # The overview already has each row's cover and artists. Only the album's name and
+            # the large cover are missing: the page goes out now and they follow in a moment.
+            missing = self._fill(result["top_tracks"])
+            # Known from now on, so playing the artist right away does not look each one up.
+            self.tracks.put_many(result["top_tracks"])
+            if missing:
+                self._spawn(
+                    self._enrich_later(("artist", ident), result, missing, self._epoch, self._scope()),
+                    "lazulify-enrich",
+                )
             return result
 
-        return await self._cached(("artist", ident), load)
+        return await self._cached(
+            ("artist", ident), load, disk=True, seen=lambda found: self.tracks.put_many(found["top_tracks"])
+        )
 
     async def save_cover(self, url: object, name: object) -> Json:
         """Write a cover into the Downloads folder, under the name of what it belongs to."""
@@ -491,9 +626,10 @@ class Core:
             raise covers.CoverError("Não deu para baixar a capa. Veja a internet e tente de novo.") from error
         return b"".join(parts), kind
 
-    async def _enrich(self, rows: list[Json]) -> None:
+    async def _enrich(self, rows: list[Json], missing: list[str] | None = None) -> None:
         """Give bare track rows (artist top tracks) their covers and albums."""
-        missing = [row["uri"] for row in rows if self.tracks.get(row["uri"]) is None]
+        if missing is None:
+            missing = [row["uri"] for row in rows if self.tracks.get(row["uri"]) is None]
         if missing:
             try:
                 async with asyncio.timeout(6):
@@ -502,12 +638,33 @@ class Core:
                 self.tracks.put_many(shape.compact(shape.track(item) for item in to_dict(list(details))))
             except Exception as error:
                 log.debug("track enrichment skipped (%s)", type(error).__name__)
+        self._fill(rows)
+
+    def _fill(self, rows: list[Json]) -> list[str]:
+        """Complete rows with what is already known, and name the tracks nothing is known about."""
+        missing: list[str] = []
         for row in rows:
             known = self.tracks.get(row["uri"])
-            if known is not None:
-                for key in ("artists", "album", "image", "image_lg", "color", "explicit"):
-                    if known.get(key):
-                        row[key] = known[key]
+            if known is None:
+                missing.append(row["uri"])
+                continue
+            for key in ("artists", "album", "image", "image_lg", "color", "explicit"):
+                if known.get(key):
+                    row[key] = known[key]
+        return missing
+
+    async def _enrich_later(
+        self, key: tuple[Any, ...], result: Json, missing: list[str], epoch: int, scope: str
+    ) -> None:
+        """Finish an artist page that already went out, then tell the interface it has more."""
+        rows = result["top_tracks"]
+        before = dumps(rows)
+        async with self.gate.borrow():
+            await self._enrich(rows, missing)
+        if self._epoch != epoch or dumps(rows) == before:
+            return
+        self._keep(scope, key, result)
+        self._stale({f"/api/artist/{key[1]}"})
 
     async def artist_related(self, ident: str) -> list[Json]:
         """The related artists as the artist's own page already has them: nothing more is read."""
@@ -532,7 +689,9 @@ class Core:
             self.tracks.put_many(result["tracks"])
             return result
 
-        return await self._cached(("playlist", ident, offset), load, ttl=120)
+        return await self._cached(
+            ("playlist", ident, offset), load, ttl=120, disk=True, seen=lambda found: self.tracks.put_many(found["tracks"])
+        )
 
     async def _playlist_page(self, cat: Catalogue, uri: str, offset: int) -> list[Any]:
         """Read one page at an offset; the typed helper can only start from zero."""
@@ -607,33 +766,45 @@ class Core:
         async def load() -> list[Json]:
             return shape.compact(await asyncio.gather(*(one(name, ident) for name, ident in CHARTS)))
 
-        return await self._cached(("charts",), load, ttl=3600)
+        return await self._cached(("charts",), load, ttl=3600, disk=True)
 
     async def home(self) -> Json:
+        """Everything the first page shows, asked for at the same time."""
         sections: list[Json] = []
-        if self.account is not None:
-            recents, top = await asyncio.gather(
-                self._recents(), self.stats("short_term"), return_exceptions=True
+        signed = self.account is not None
+        first = CHARTS[0][1]
+        if signed:
+            charts, recents, top = await asyncio.gather(
+                self.charts(), self._recents(), self.stats("short_term"), return_exceptions=True
             )
-            if isinstance(recents, list) and recents:
+            chart: Any = None
+        else:
+            # The first chart's tracks do not wait for the list of charts: its id is known.
+            charts, chart = await asyncio.gather(self.charts(), self.playlist(first), return_exceptions=True)
+            recents = top = None
+        if isinstance(charts, BaseException):
+            raise charts
+        if isinstance(recents, list) and recents:
+            sections.append(
+                {"id": "recents", "title": "Tocadas recentemente", "kind": "cards", "items": recents[:12]}
+            )
+        if isinstance(top, dict):
+            if top["tracks"]:
                 sections.append(
-                    {"id": "recents", "title": "Tocadas recentemente", "kind": "cards", "items": recents[:12]}
+                    {"id": "top_tracks", "title": "Suas mais ouvidas do mês", "kind": "tracks", "items": top["tracks"][:10]}
                 )
-            if isinstance(top, dict):
-                if top["tracks"]:
-                    sections.append(
-                        {"id": "top_tracks", "title": "Suas mais ouvidas do mês", "kind": "tracks", "items": top["tracks"][:10]}
-                    )
-                if top["artists"]:
-                    sections.append(
-                        {"id": "top_artists", "title": "Seus artistas do mês", "kind": "cards", "items": top["artists"][:12]}
-                    )
-        charts = await self.charts()
+            if top["artists"]:
+                sections.append(
+                    {"id": "top_artists", "title": "Seus artistas do mês", "kind": "cards", "items": top["artists"][:12]}
+                )
         if charts:
             sections.append({"id": "charts", "title": "Paradas", "kind": "cards", "items": charts})
-        if self.account is None and charts:
+        if not signed and charts:
             try:
-                chart = await self.playlist(charts[0]["id"])
+                if charts[0]["id"] != first:
+                    chart = await self.playlist(charts[0]["id"])
+                elif isinstance(chart, BaseException):
+                    raise chart
                 sections.append(
                     {
                         "id": "chart_tracks",
@@ -663,7 +834,7 @@ class Core:
             return out[:48]
 
         self._require_account()
-        return await self._cached(("recents",), load, ttl=60)
+        return await self._cached(("recents",), load, ttl=60, disk=True)
 
     async def recents(self) -> Json:
         """Albums, playlists and artists played lately on the account. Empty without one."""
@@ -695,7 +866,7 @@ class Core:
                 ],
             }
 
-        return await self._cached(("library", query, filters, offset), load, ttl=45)
+        return await self._cached(("library", query, filters, offset), load, ttl=45, disk=not query)
 
     async def _demo_library(self) -> Json:
         charts = await self.charts()
@@ -767,7 +938,9 @@ class Core:
                 "artists": shape.compact(shape.artist_card(item) for item in top.get("artists") or []),
             }
 
-        return await self._cached(("stats", time_range), load, ttl=900)
+        return await self._cached(
+            ("stats", time_range), load, ttl=900, disk=True, seen=lambda found: self.tracks.put_many(found["tracks"])
+        )
 
     async def contains(self, uris: list[str]) -> dict[str, bool]:
         """Which of these tracks are in Liked Songs."""
@@ -802,6 +975,9 @@ class Core:
             self._liked_changed(uri, saved)
         if others:
             self.cache.clear()
+            self._old.clear()
+            kinds = {"library", "recents", *(shape.uri_kind(uri) for uri in others)}
+            await asyncio.to_thread(self.disk.drop, self._scope(), kinds)
             self._emit({"type": "library", "data": {}})
 
     # -------------------------------------------------------------- sources

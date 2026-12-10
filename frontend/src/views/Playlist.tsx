@@ -3,6 +3,7 @@ import { Heart, ListFilter, ListMusic, X, type LucideIcon } from 'lucide-react';
 import { fetchQuery, useQuery } from '../lib/api';
 import { count, matches, plural, short } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import { useStore } from '../lib/store';
 import type { Liked, Playlist, Track } from '../lib/types';
 import { MoreButton, PageHead, PlayContext, SaveButton, ShuffleContext } from '../components/PageHead';
@@ -165,6 +166,7 @@ export function PlaylistView({ id, scroller }: { id: string; scroller: RefObject
   const playlist = useQuery<Playlist>(`/api/playlist/${id}?offset=0`, 300_000);
   const data = playlist.data;
   useTitle(data?.name);
+  usePageReady(!!data);
   const pathFor = useCallback((offset: number) => `/api/playlist/${id}?offset=${offset}`, [id]);
 
   if (!data) {
@@ -242,6 +244,7 @@ export function LikedView({ scroller }: { scroller: RefObject<HTMLElement | null
   const allowed = !!session && (session.signed_in || session.demo);
   const liked = useQuery<Liked>(allowed ? '/api/liked?offset=0' : null, 60_000);
   const data = liked.data;
+  usePageReady(!!data || (!!session && !allowed));
 
   if (session && !allowed) {
     return (

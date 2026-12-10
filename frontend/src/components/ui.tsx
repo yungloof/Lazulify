@@ -1,8 +1,9 @@
-import { memo, useRef, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { memo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { CircleAlert, Heart, Music2, UserRound, type LucideIcon } from 'lucide-react';
 import { prefetch } from '../lib/api';
 import { toggleLiked } from '../lib/actions';
-import { isSpotify, navigate, uriPath, uriQuery } from '../lib/router';
+import { fit } from '../lib/images';
+import { isSpotify, navigate, pageQuery, uriPath, uriQuery } from '../lib/router';
 import { useStore } from '../lib/store';
 import type { ArtistRef } from '../lib/types';
 
@@ -17,9 +18,19 @@ type LinkProps = {
   onNavigate?: () => void;
 };
 
-/** An in-app link: real anchor, instant navigation, and a warm-up on hover. */
+/**
+ * An in-app link: real anchor, instant navigation, and a warm-up of the page it opens as
+ * soon as the pointer rests on it, the keyboard reaches it, or the button goes down.
+ */
 export function Link({ to, warm, children, onNavigate, ...rest }: LinkProps) {
   const timer = useRef(0);
+  const query = warm === undefined ? pageQuery(to) : warm;
+  const now = query
+    ? () => {
+        window.clearTimeout(timer.current);
+        prefetch(query);
+      }
+    : undefined;
   const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
     event.stopPropagation();
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
@@ -34,8 +45,10 @@ export function Link({ to, warm, children, onNavigate, ...rest }: LinkProps) {
       href={to}
       onClick={onClick}
       onDoubleClick={(event) => event.stopPropagation()}
-      onPointerEnter={warm ? () => (timer.current = window.setTimeout(() => prefetch(warm), 70)) : undefined}
-      onPointerLeave={warm ? () => window.clearTimeout(timer.current) : undefined}
+      onPointerEnter={query ? () => (timer.current = window.setTimeout(() => prefetch(query), 70)) : undefined}
+      onPointerLeave={query ? () => window.clearTimeout(timer.current) : undefined}
+      onPointerDown={now}
+      onFocus={now}
       {...rest}
     >
       {children}
@@ -85,9 +98,14 @@ type CoverProps = {
   className?: string;
   eager?: boolean;
   style?: CSSProperties;
+  /** How wide it is drawn, in CSS pixels; the picture is asked for at the size that fits. */
+  size?: number;
 };
 
-export const Cover = memo(function Cover({ src, color, kind = 'album', className = '', eager, style }: CoverProps) {
+export const Cover = memo(function Cover({ src, color, kind = 'album', className = '', eager, style, size }: CoverProps) {
+  // If the fitted size is missing for this picture, the address as given is used.
+  const [plain, setPlain] = useState<string | null>(null);
+  const fitted = src && size && plain !== src ? fit(src, size) : src;
   const Fallback = kind === 'collection' ? Heart : kind === 'artist' ? UserRound : Music2;
   return (
     <span
@@ -95,7 +113,14 @@ export const Cover = memo(function Cover({ src, color, kind = 'album', className
       style={{ ...(color && src ? { ['--c' as string]: color } : null), ...style }}
     >
       {src ? (
-        <img src={src} alt="" loading={eager ? 'eager' : 'lazy'} decoding="async" draggable={false} />
+        <img
+          src={fitted ?? undefined}
+          alt=""
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          draggable={false}
+          onError={fitted !== src ? () => setPlain(src) : undefined}
+        />
       ) : (
         <Fallback aria-hidden="true" fill={kind === 'collection' ? 'currentColor' : 'none'} />
       )}

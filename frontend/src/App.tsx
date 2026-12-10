@@ -3,10 +3,9 @@ import { historyIndex, useRoute } from './lib/router';
 import { useRailOpen } from './lib/hooks';
 import './lib/recent';
 import { useStore } from './lib/store';
-import { CoverView } from './components/CoverView';
-import { Immersive } from './components/Immersive';
+import { useCoverView } from './lib/coverview';
+import { lazily } from './lib/lazy';
 import { MenuHost } from './components/Menu';
-import { Palette } from './components/Palette';
 import { PlayerBar } from './components/PlayerBar';
 import { Crash } from './components/Crash';
 import { Rail } from './components/Rail';
@@ -16,13 +15,26 @@ import { TopBar } from './components/TopBar';
 import { AlbumView } from './views/Album';
 import { ArtistView } from './views/Artist';
 import { HomeView } from './views/Home';
-import { LibraryView, type Shelf } from './views/Library';
-import { LocalView } from './views/Local';
+import type { Shelf } from './views/Library';
 import { LikedView, PlaylistView } from './views/Playlist';
 import { RecentsView } from './views/Recents';
 import { SearchView } from './views/Search';
-import { SettingsView } from './views/Settings';
-import { StatsView } from './views/Stats';
+
+/* Pages and layers that are opened now and then: see lib/lazy. */
+const LibraryView = lazily(() => import('./views/Library').then((module) => module.LibraryView));
+const LocalView = lazily(() => import('./views/Local').then((module) => module.LocalView));
+const SettingsView = lazily(() => import('./views/Settings').then((module) => module.SettingsView));
+const StatsView = lazily(() => import('./views/Stats').then((module) => module.StatsView));
+const Immersive = lazily(() => import('./components/Immersive').then((module) => module.Immersive));
+const CoverView = lazily(() => import('./components/CoverView').then((module) => module.CoverView));
+const Palette = lazily(() => import('./components/Palette').then((module) => module.Palette));
+
+/** True from the first time `open` is: a layer stays mounted once it has been shown. */
+function useEver(open: boolean): boolean {
+  const seen = useRef(false);
+  if (open) seen.current = true;
+  return seen.current;
+}
 
 const scrolls = new Map<number, number>();
 
@@ -31,6 +43,9 @@ export function App() {
   const rail = useRailOpen();
   const panel = useStore((state) => state.panel);
   const immersive = useStore((state) => state.immersive);
+  const stage = useEver(immersive);
+  const palette = useEver(useStore((state) => state.palette));
+  const cover = useEver(useCoverView((state) => state.shown !== null));
   const scroller = useRef<HTMLElement>(null);
   const shown = useRef({ key: route.key, index: historyIndex() });
 
@@ -110,9 +125,9 @@ export function App() {
         <SidePanel />
         <PlayerBar />
       </div>
-      <Immersive />
-      <CoverView />
-      <Palette />
+      {stage && <Immersive />}
+      {cover && <CoverView />}
+      {palette && <Palette />}
       <MenuHost />
       <Toasts />
     </>

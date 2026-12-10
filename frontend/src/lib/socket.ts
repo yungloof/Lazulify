@@ -1,4 +1,4 @@
-import { invalidate } from './api';
+import { invalidate, revalidate } from './api';
 import { useStore } from './store';
 import type { PlayerState, Session } from './types';
 
@@ -9,6 +9,8 @@ type Message =
   | { type: 'library'; data: object }
   | { type: 'local'; data: object }
   | { type: 'session_expired'; data: object }
+  /** The server served a kept answer for this path and has since fetched a different one. */
+  | { type: 'stale'; path: string }
   | { type: 'notice'; data: { text: string; tone?: 'info' | 'error' } };
 
 let socket: WebSocket | null = null;
@@ -33,6 +35,9 @@ function handle(message: Message) {
       break;
     case 'local':
       invalidate('/api/local');
+      break;
+    case 'stale':
+      if (typeof message.path === 'string') revalidate(message.path);
       break;
     case 'session_expired':
       store.toast('Sua sessão do Spotify expirou. Entre de novo para continuar.', 'error', {

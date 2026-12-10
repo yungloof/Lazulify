@@ -3,6 +3,7 @@ import { BadgeCheck, ChevronDown } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { count, short } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { usePageReady } from '../lib/perf';
 import type { Artist, Card } from '../lib/types';
 import { Cards } from '../components/Cards';
 import { MoreButton, PageHead, PlayContext, SaveButton, ShuffleContext } from '../components/PageHead';
@@ -26,6 +27,7 @@ export function ArtistView({ id, scroller }: { id: string; scroller: RefObject<H
   const [allTop, setAllTop] = useState(false);
   const [fullBio, setFullBio] = useState(false);
   useTitle(data?.name);
+  usePageReady(!!data);
 
   useEffect(() => {
     setShelf('popular');

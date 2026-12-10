@@ -12,9 +12,11 @@ import { App } from './App';
 import { Crash } from './components/Crash';
 import { installShortcuts } from './lib/keys';
 import { connect } from './lib/socket';
+import { startWarming } from './lib/warm';
 
 connect();
 installShortcuts();
+startWarming();
 
 createRoot(document.getElementById('root') as HTMLElement).render(
   <StrictMode>

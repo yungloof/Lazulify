@@ -23,7 +23,7 @@ import {
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
-import { useQuery } from '../lib/api';
+import { prefetch, useQuery } from '../lib/api';
 import {
   cycleRepeat,
   next,
@@ -38,7 +38,7 @@ import {
 } from '../lib/actions';
 import { matches } from '../lib/format';
 import { useDebounced } from '../lib/hooks';
-import { navigate, searchPath, uriPath } from '../lib/router';
+import { navigate, pageQuery, searchPath, uriPath, uriQuery } from '../lib/router';
 import { themes, useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { Card, SearchResults, Track } from '../lib/types';
@@ -54,6 +54,8 @@ type Entry = {
   icon?: LucideIcon;
   cover?: { src: string | null; kind: string; color?: string | null };
   hint?: string;
+  /** The API path of the page this entry opens, warmed while it is the chosen one. */
+  warm?: string | null;
   run: () => void;
 };
 
@@ -187,6 +189,7 @@ const cardEntry = (card: Card, group: string): Entry => ({
           : 'Playlist',
   cover: { src: card.image, kind: card.type, color: card.color },
   hint: 'Abrir',
+  warm: uriQuery(card.uri),
   run: () => {
     const to = uriPath(card.uri);
     if (to) navigate(to);
@@ -246,6 +249,7 @@ function PaletteBody({ close }: { close: () => void }) {
       group: 'Busca',
       label: `Ver todos os resultados para “${query}”`,
       icon: Search,
+      warm: pageQuery(searchPath(query)),
       run: () => navigate(searchPath(query)),
     };
     return [...matched.slice(0, 5), ...results, all];
@@ -258,6 +262,12 @@ function PaletteBody({ close }: { close: () => void }) {
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [at, entries.length]);
+
+  // The entry under the cursor or the arrow keys is one Enter away: have its page ready.
+  const warm = entries[at]?.warm;
+  useEffect(() => {
+    if (warm) prefetch(warm);
+  }, [warm]);
 
   const choose = (entry: Entry | undefined) => {
     if (!entry) return;
@@ -320,7 +330,7 @@ function PaletteBody({ close }: { close: () => void }) {
                   onClick={() => choose(entry)}
                 >
                   {entry.cover ? (
-                    <Cover src={entry.cover.src} kind={entry.cover.kind} color={entry.cover.color} className="palette-cover" />
+                    <Cover src={entry.cover.src} kind={entry.cover.kind} color={entry.cover.color} className="palette-cover" size={36} />
                   ) : entry.icon ? (
                     <span className="palette-icon">
                       <entry.icon size={17} aria-hidden="true" />

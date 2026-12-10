@@ -1,5 +1,6 @@
 import { Pause, Play, Repeat, Repeat1, Shuffle, SkipBack, SkipForward } from 'lucide-react';
 import { cycleRepeat, next, previous, toggle, toggleShuffle } from '../lib/actions';
+import { rendered } from '../lib/perf';
 import { useStore } from '../lib/store';
 import { IconButton } from './ui';
 
@@ -14,6 +15,7 @@ export function Transport({ large = false }: { large?: boolean }) {
   const allows = useStore((state) => state.player.allows);
   const signedOut = useStore((state) => state.player.status === 'signed_out');
   const off = signedOut || !hasTrack;
+  rendered('Transport');
   const size = large ? 22 : 18;
   return (
     <div className={`transport${large ? ' is-large' : ''}`}>

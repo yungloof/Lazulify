@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, type LucideIcon } from 'lucide-react';
 import { create } from 'zustand';
+import { prefetch } from '../lib/api';
 
 export type MenuItem =
   | {
@@ -10,6 +11,8 @@ export type MenuItem =
       disabled?: boolean;
       checked?: boolean;
       hint?: string;
+      /** The API path of the page this entry opens, warmed while the pointer is on it. */
+      warm?: string | null;
     }
   | null;
 
@@ -128,6 +131,8 @@ export function MenuHost() {
             aria-checked={item.checked}
             className="menu-item"
             disabled={item.disabled}
+            onPointerEnter={item.warm ? () => prefetch(item.warm as string) : undefined}
+            onFocus={item.warm ? () => prefetch(item.warm as string) : undefined}
             onClick={() => {
               finish(true);
               item.run();

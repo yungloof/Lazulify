@@ -3,6 +3,7 @@ import { ListMusic, X } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { queueClear, queueJump, queueRemove, toggle } from '../lib/actions';
 import { clock } from '../lib/format';
+import { rendered } from '../lib/perf';
 import { useStore } from '../lib/store';
 import type { LocalLibrary, Track } from '../lib/types';
 import { Crash } from './Crash';
@@ -33,14 +34,16 @@ function useContextName(uri: string | null): string | null {
 const QueueRow = memo(function QueueRow({
   track,
   state = 'idle',
-  onPlay,
   removable,
 }: {
   track: Track;
   state?: 'idle' | 'playing' | 'paused';
-  onPlay?: () => void;
   removable?: boolean;
 }) {
+  rendered('QueueRow');
+  // The current track pauses and resumes; any other row jumps the queue to itself.
+  const uid = track.uid;
+  const onPlay = state !== 'idle' ? toggle : uid ? () => queueJump(uid) : undefined;
   return (
     <li className={`q-row${state !== 'idle' ? ' is-playing' : ''}`}>
       <button
@@ -50,7 +53,7 @@ const QueueRow = memo(function QueueRow({
         disabled={!onPlay}
         aria-label={state !== 'idle' ? `${track.name}, tocando agora` : `Tocar ${track.name}`}
       >
-        <Cover src={track.image} color={track.color} className="q-cover" />
+        <Cover src={track.image} color={track.color} className="q-cover" size={40} />
         <span className="q-text">
           <span className="q-name">
             {state !== 'idle' && <Equalizer paused={state === 'paused'} />}
@@ -81,6 +84,7 @@ function QueueView() {
   const history = useStore((state) => state.player.history);
   const contextUri = useStore((state) => state.player.context_uri);
   const from = useContextName(contextUri);
+  rendered('Queue');
 
   if (!track) {
     return (
@@ -111,7 +115,7 @@ function QueueView() {
           )}
         </h3>
         <ul className="q-list">
-          <QueueRow track={track} state={isPlaying ? 'playing' : 'paused'} onPlay={toggle} />
+          <QueueRow track={track} state={isPlaying ? 'playing' : 'paused'} />
         </ul>
       </section>
 
@@ -131,7 +135,6 @@ function QueueView() {
                 key={item.uid ?? `${item.uri}-${index}`}
                 track={item}
                 removable
-                onPlay={item.uid ? () => queueJump(item.uid as string) : undefined}
               />
             ))}
           </ul>
@@ -148,7 +151,6 @@ function QueueView() {
               <QueueRow
                 key={item.uid ?? `${item.uri}-${index}`}
                 track={item}
-                onPlay={item.uid ? () => queueJump(item.uid as string) : undefined}
               />
             ))}
           </ul>
@@ -166,7 +168,7 @@ function QueueView() {
             {before.map((item, index) => (
               <li className="q-row is-past" key={`${item.uid ?? item.uri}-${index}`}>
                 <span className="q-main">
-                  <Cover src={item.image} color={item.color} className="q-cover" />
+                  <Cover src={item.image} color={item.color} className="q-cover" size={40} />
                   <span className="q-text">
                     <span className="q-name">{item.name}</span>
                     <span className="q-sub">

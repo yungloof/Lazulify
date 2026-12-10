@@ -3,6 +3,7 @@ import { Maximize2, MicVocal, Search } from 'lucide-react';
 import { useQuery } from '../lib/api';
 import { greeting, safeTint } from '../lib/format';
 import { useTitle } from '../lib/hooks';
+import { rendered, usePageReady } from '../lib/perf';
 import { useSettings } from '../lib/settings';
 import { useStore } from '../lib/store';
 import type { Card, Home, Track } from '../lib/types';
@@ -19,6 +20,7 @@ function Hero() {
   const setImmersive = useStore((state) => state.setImmersive);
   const adaptive = useSettings((state) => state.adaptive);
   const tint = adaptive ? safeTint(track?.color) : undefined;
+  rendered('Hero');
 
   if (!track) {
     const first = user?.name?.split(' ')[0];
@@ -81,6 +83,7 @@ function Hero() {
 export function HomeView({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
   useTitle(undefined);
   const home = useQuery<Home>('/api/home', 120_000);
+  usePageReady(!!home.data);
   return (
     <div className="page">
       <Hero />
