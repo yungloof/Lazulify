@@ -6,7 +6,8 @@ Two windows share one browser profile kept in Lazulify's data folder:
   page cannot do alone: go full screen, and open the system's folder dialog;
 * Spotify's web player. The person signs in there, on Spotify's own page, and when the
   built-in audio engine is on that same page is what decodes the sound. It gets no Python
-  bridge.
+  bridge. Out of sight it is parked, not hidden: a hidden WebView2 page stops its media, so
+  the window stays open off screen, out of the taskbar and Alt+Tab, and the music plays.
 
 The one value read out of the second window is the ``sp_dc`` session cookie. It goes straight
 to SpotAPI in memory: never to disk, a log, the interface, or anywhere that is not Spotify.
@@ -15,6 +16,7 @@ to SpotAPI in memory: never to disk, a log, the interface, or anywhere that is n
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import hashlib
 import logging
 import os
@@ -129,6 +131,7 @@ class Shell:
         self._quitting = False
         self._fullscreen = False
         self._maximized = False
+        self._parked = False
         self._login_open = False
         self._importing = False
         self._imported: bytes | None = None
@@ -221,10 +224,48 @@ class Shell:
             self._navigate(PLAYER_URL if self._engine_on() else BLANK)
 
     def _hide_spotify(self) -> None:
+        """Take the Spotify window out of sight while its page keeps playing."""
+        if self._park(True):
+            return
         try:
             self.spotify.hide()
         except Exception as error:
             log.debug("could not hide the Spotify window (%s)", type(error).__name__)
+
+    def _show_spotify(self) -> None:
+        self._park(False)
+        self.spotify.show()
+
+    def _park(self, away: bool) -> bool:
+        """
+        Move the Spotify window off screen and out of the taskbar (away) or back. WebView2
+        suspends the media of a hidden window, which left the engine silent at 0:00, so the
+        window is kept shown where nobody sees it instead. False where this is not Windows.
+        """
+        if sys.platform != "win32" or self.spotify is None:
+            return False
+        try:
+            hwnd = _handle(self.spotify)
+            if not hwnd:
+                return False
+            user32 = ctypes.windll.user32
+            user32.GetWindowLongW.restype = ctypes.c_long
+            style = user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
+            if away:
+                user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, (style | _WS_EX_TOOLWINDOW) & ~_WS_EX_APPWINDOW)
+                user32.SetWindowPos(hwnd, None, _PARKED, _PARKED, 0, 0, _SWP_QUIET)
+                user32.ShowWindow(hwnd, _SW_SHOWNOACTIVATE)
+            else:
+                user32.ShowWindow(hwnd, _SW_HIDE)
+                user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, (style & ~_WS_EX_TOOLWINDOW) | _WS_EX_APPWINDOW)
+                left = max(0, (user32.GetSystemMetrics(0) - 1100) // 2)
+                top = max(0, (user32.GetSystemMetrics(1) - 780) // 2)
+                user32.SetWindowPos(hwnd, None, left, top, 0, 0, _SWP_QUIET)
+            log.info("audio engine window %s", "parked off screen" if away else "brought back")
+            return True
+        except Exception as error:
+            log.warning("could not park the Spotify window (%s)", type(error).__name__)
+            return False
 
     def _navigate(self, url: str) -> None:
         try:
@@ -245,6 +286,9 @@ class Shell:
         window = self.spotify
         if window is None or self._quitting:
             return
+        if not self._parked and not self._login_open:
+            # The window starts hidden; parked instead, its page can play from the first track.
+            self._parked = self._park(True)
         try:
             host = urlsplit(window.get_current_url() or "").hostname
         except Exception:
@@ -323,10 +367,10 @@ class Shell:
         if action == "login":
             self._login_open = True
             self._navigate(LOGIN_URL)
-            self.spotify.show()
+            self._show_spotify()
         elif action == "engine_show":
             self._set_engine(True)
-            self.spotify.show()
+            self._show_spotify()
         elif action == "engine_on":
             self._set_engine(True)
         elif action == "engine_off":
@@ -364,6 +408,23 @@ class Shell:
         elif not self._on_player():
             self._navigate(PLAYER_URL)
         self.backend.post(self.core.session_changed)
+
+
+_GWL_EXSTYLE = -20
+_WS_EX_TOOLWINDOW = 0x00000080
+_WS_EX_APPWINDOW = 0x00040000
+_SW_HIDE = 0
+_SW_SHOWNOACTIVATE = 4
+_SWP_QUIET = 0x0001 | 0x0004 | 0x0010  # keep size and z-order, do not activate
+_PARKED = -32000
+
+
+def _handle(window: Any) -> int:
+    """The native window handle of a pywebview window on Windows, or 0."""
+    form = getattr(window, "native", None)
+    if form is None:
+        return 0
+    return int(form.Handle.ToInt64())
 
 
 def _taskbar_identity() -> None:
